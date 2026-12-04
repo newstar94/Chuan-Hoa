@@ -12,7 +12,11 @@ namespace ChuanHoa.Client.Core.Annotations
         LatexTypst = 4,
         LocalLanguage = 5,
         /// <summary>Văn bản quy phạm pháp luật: Phụ lục I NĐ 187/2025/NĐ-CP.</summary>
-        Vbqppl = 6
+        Vbqppl = 6,
+        /// <summary>Rà soát nội dung (ngày tháng, viện dẫn, nơi nhận, số liệu): chỉ báo, không sửa.</summary>
+        ContentReview = 7,
+        /// <summary>Tính thời sự sau sắp xếp đơn vị hành chính 2025: chỉ báo, không sửa.</summary>
+        Currency2025 = 8
     }
 
     public enum AnnotationSeverityLevel

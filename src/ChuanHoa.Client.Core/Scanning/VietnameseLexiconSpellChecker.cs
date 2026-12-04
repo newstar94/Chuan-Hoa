@@ -58,6 +58,10 @@ namespace ChuanHoa.Client.Core.Scanning
             var lookalike = FindLookalikeCorrection(word);
             if (lookalike != null) return lookalike;
             if (IsKnown(word)) return null;
+            // A hyphenated or alphanumeric term ("x-quang", "COVID-19", "E-HSDT") is
+            // a compound the syllable lexicon cannot judge: an edit distance of 2
+            // turned "x-quang" into "quang" and silently deleted the "x-".
+            if (word.Any(character => !char.IsLetter(character))) return null;
             var normalized = Normalize(word);
             var maximumDistance = normalized.Length >= 7 ? 2 : 1;
             string? best = null;

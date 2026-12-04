@@ -36,12 +36,14 @@ namespace ChuanHoa.Client.Core.Scanning
             return new LocalScanResult(Guid.NewGuid().ToString("D"), "format", rules.PackId,
                 snapshot.DocumentFingerprint, snapshot.Revision, outcome.Findings, rules.Version,
                 rules.AcademicTypography.DetectorPolicyVersion,
-                outcome.AcademicTypography.NotEvaluatedRuleCodes,
+                outcome.AcademicTypography.NotEvaluatedRuleCodes
+                    .Concat(outcome.ContentReview.NotEvaluatedRuleCodes).ToArray(),
                 rules.AcademicTypography.Enabled,
                 headings.Count,
                 headings.Count(h => h.Level == 1),
                 headings.Count(h => h.Level == 2),
-                headings.Count(h => h.Level == 3));
+                headings.Count(h => h.Level == 3),
+                rules.ContentReview.Enabled);
         }
 
         public LocalScanResult ScanSpelling(LocalScanSnapshot snapshot, LocalRulePack rules,

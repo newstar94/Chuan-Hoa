@@ -26,6 +26,20 @@ public static class BundledRulePack
         var corrections = LoadCorrections();
         var lexicon = LoadLexicon();
         var advisoryProfile = new XElement("profile", new XAttribute("code", "AcademicTypography"), new XAttribute("enabled", "false"), new XAttribute("detectorPolicyVersion", "1"), new XElement("enabledRules"), new XElement("autoFixRules"), new XElement("thresholds", new XAttribute("headingConfidenceMinimum", ".90"), new XAttribute("bodyConfidenceMinimum", ".95"), new XAttribute("captionMaxBlankParagraphs", "1"), new XAttribute("mathMinimumSignalCount", "1")));
+        // Content review is on in the bundled pack (protected by the signed assembly).
+        // Every rule is report-only; set "enabled" to "false" to ship without it.
+        var contentReviewProfile = new XElement("profile",
+            new XAttribute("code", ContentReviewAdvisoryProfile.ProfileCode),
+            new XAttribute("enabled", "true"),
+            new XAttribute("detectorPolicyVersion", ContentReviewAdvisoryProfile.SupportedDetectorPolicyVersion.ToString(CultureInfo.InvariantCulture)),
+            new XElement("enabledRules", ContentReviewRuleCodes.All.Select(code =>
+                new XElement("rule", new XAttribute("code", code)))),
+            new XElement("autoFixRules"),
+            new XElement("thresholds",
+                new XAttribute("weekdayMaxGapCharacters", "16"),
+                new XAttribute("tableMinimumDataRows", "2"),
+                new XAttribute("percentMinimumMatchedRows", "3"),
+                new XAttribute("percentMajorityMinimum", ".8")));
         return new XElement("rulePack",
             new XAttribute("schema", LocalRulePackParser.Schema),
             new XAttribute("packId", "BUNDLED-FREE-ND30-V2"),
@@ -67,7 +81,7 @@ public static class BundledRulePack
             new XElement("documentTypeAbbreviations",
                 DocumentTypeEntries().Select(item => new XElement("entry",
                     new XAttribute("typeName", item.TypeName), new XAttribute("abbreviation", item.Abbreviation)))),
-            new XElement("advisoryProfiles", advisoryProfile));
+            new XElement("advisoryProfiles", advisoryProfile, contentReviewProfile));
     }
 
 

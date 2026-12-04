@@ -145,6 +145,7 @@
     <Compile Include="Runtime\WordComMutationDocumentAdapter.cs" />
     <Compile Include="Runtime\WordFindingAnnotationAdapter.cs" />
     <Compile Include="Runtime\WordAppendixPaginationNormalizer.cs" />
+    <Compile Include="Runtime\WordTableWidthFitter.cs" />
     <Compile Include="Runtime\WordLocalCommandRuntime.cs" />
     <Compile Include="Runtime\WordLocalScanRuntime.cs" />
     <Compile Include="Runtime\WordMinimalTextEditor.cs" />

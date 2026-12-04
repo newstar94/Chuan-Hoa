@@ -15,14 +15,18 @@ namespace ChuanHoa.Client.Core.Scanning
     public sealed class CanonicalFormatScanOutcome
     {
         public CanonicalFormatScanOutcome(IReadOnlyList<AnnotationFinding> findings,
-            AcademicTypographyScanOutcome academicTypography)
+            AcademicTypographyScanOutcome academicTypography,
+            ContentReviewScanOutcome? contentReview = null)
         {
             Findings = findings ?? Array.Empty<AnnotationFinding>();
             AcademicTypography = academicTypography ?? throw new ArgumentNullException(nameof(academicTypography));
+            ContentReview = contentReview ?? new ContentReviewScanOutcome(Array.Empty<AnnotationFinding>(),
+                Array.Empty<string>(), ContentReviewAdvisoryProfile.NotConfigured());
         }
 
         public IReadOnlyList<AnnotationFinding> Findings { get; }
         public AcademicTypographyScanOutcome AcademicTypography { get; }
+        public ContentReviewScanOutcome ContentReview { get; }
     }
 
     public sealed class CanonicalRuleScanner
@@ -30,7 +34,7 @@ namespace ChuanHoa.Client.Core.Scanning
         private const double PointsPerMillimeter = 72d / 25.4d;
         private const double TolerancePoints = 1.1d;
         private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
-        private static readonly Regex CodeNumber = Rx(@"(?:^|[\r\n\v])\s*Số\s*(?<colon>:?)\s*(?<number>\d+)(?<separator>[^\p{L}\d]?)(?<notation>[^\r\n\v]*)$", true);
+        private static readonly Regex CodeNumber = Rx(@"(?:^|[\r\n\v])\s*Số\s*(?<colon>:?)\s*(?<number>\d+(?:\.\d+)*)(?<separator>[^\p{L}\d]?)(?<notation>[^\r\n\v]*)$", true);
         private static readonly Regex PlaceDate = Rx(@"^\s*(?<place>[\p{L}][\p{L}\s.]{0,70}?)(?<comma>,?)\s+ngày\s+(?<day>\d{1,2})\s+tháng\s+(?<month>\d{1,2})\s+năm\s+(?<year>\d{4})\s*$", true);
         private static readonly Regex Article = Rx(@"^\s*Điều\s+(?<number>\d+)\s*\.?(?<title>.*)$", true);
         private static readonly Regex Clause = Rx(@"^\s*(?<number>\d+)\.\s+", false);
@@ -119,11 +123,14 @@ namespace ChuanHoa.Client.Core.Scanning
 
         public static readonly IReadOnlyList<string> LatexRuleCodes = AcademicTypographyRuleCodes.All;
 
+        public static readonly IReadOnlyList<string> ContentReviewCodes = ContentReviewRuleCodes.All;
+
         public static readonly IReadOnlyList<string> AllRegisteredRuleCodes =
-            RegisteredRuleCodes.Concat(LatexRuleCodes).ToArray();
+            RegisteredRuleCodes.Concat(LatexRuleCodes).Concat(ContentReviewCodes).ToArray();
 
         private readonly DocumentRoleDetector _roleDetector = new DocumentRoleDetector();
         private readonly LatexTypographicScanner _latexScanner = new LatexTypographicScanner();
+        private readonly ContentReviewScanner _contentScanner = new ContentReviewScanner();
         private readonly PersonalDictionaryManager _personalDictionary;
 
         public CanonicalRuleScanner(PersonalDictionaryManager? personalDictionary = null)
@@ -173,7 +180,10 @@ namespace ChuanHoa.Client.Core.Scanning
             var analysis = DerivedAnalysisContext.Create(snapshot, blocks, roles, new HeadingDetector());
             var academic = _latexScanner.ScanDetailed(snapshot, rules, analysis, cancellationToken);
             findings.AddRange(academic.Findings);
-            return new CanonicalFormatScanOutcome(findings, academic);
+            cancellationToken.ThrowIfCancellationRequested();
+            var content = _contentScanner.ScanDetailed(snapshot, rules, blocks, cancellationToken);
+            findings.AddRange(content.Findings);
+            return new CanonicalFormatScanOutcome(findings, academic, content);
         }
 
         public IReadOnlyList<AnnotationFinding> ScanSpelling(LocalScanSnapshot snapshot, LocalRulePack rules,

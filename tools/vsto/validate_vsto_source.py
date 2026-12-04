@@ -38,6 +38,7 @@ LOCAL_RULE_PACK_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Rules" / "LocalR
 CANONICAL_SCANNER_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Scanning" / "CanonicalRuleScanner.cs"
 LOCAL_DOCUMENT_SCANNER_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Scanning" / "LocalDocumentScanner.cs"
 LATEX_SCANNER_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Scanning" / "LatexTypographicScanner.cs"
+CONTENT_SCANNER_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Scanning" / "Content" / "ContentReviewScanner.cs"
 ANNOTATION_CONTRACTS_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Annotations" / "AnnotationContracts.cs"
 ANNOTATION_PLANNER_PATH = ROOT / "src" / "ChuanHoa.Client.Core" / "Annotations" / "AnnotationPlanner.cs"
 PERSONAL_DICTIONARY_ICON_16 = VSTO_ROOT / "Resources" / "Icons" / "personal-dictionary-16.png"
@@ -97,6 +98,7 @@ def validate() -> dict:
     canonical_scanner_source = CANONICAL_SCANNER_PATH.read_text(encoding="utf-8")
     local_document_scanner_source = LOCAL_DOCUMENT_SCANNER_PATH.read_text(encoding="utf-8")
     latex_scanner_source = LATEX_SCANNER_PATH.read_text(encoding="utf-8")
+    content_scanner_source = CONTENT_SCANNER_PATH.read_text(encoding="utf-8")
     annotation_contracts_source = ANNOTATION_CONTRACTS_PATH.read_text(encoding="utf-8")
     annotation_planner_source = ANNOTATION_PLANNER_PATH.read_text(encoding="utf-8")
     all_client_core_source = annotation_contracts_source + "\n" + annotation_planner_source
@@ -143,12 +145,15 @@ def validate() -> dict:
     # comment that the product can neither repair nor deliberately retain.
     emitted_rule_codes = set(
         re.findall(
-            r'"((?:ND30|ND187|HD05|FORMAT|SPELLING|LOCAL-TYPO|LATEX)-[A-Z0-9][A-Z0-9-]*)"',
+            r'"((?:ND30|ND187|HD05|FORMAT|SPELLING|LOCAL-TYPO|LATEX|CONTENT|CURRENCY)-[A-Z0-9][A-Z0-9-]*)"',
             "\n".join(
                 (
                     canonical_scanner_source,
                     local_document_scanner_source,
                     latex_scanner_source,
+                    # ContentReviewScanner emits the typed CONTENT-/CURRENCY- constants
+                    # declared in LocalRulePack.cs (read below).
+                    content_scanner_source,
                     # LatexTypographicScanner emits strongly typed constants. Read
                     # their canonical values as part of the scanner contract instead
                     # of silently omitting all seven advisory finding codes.
@@ -173,6 +178,31 @@ def validate() -> dict:
         raise RuntimeError(
             "The canonical LATEX finding registry changed without an explicit policy update. "
             f"expected={sorted(expected_latex_codes)}, actual={sorted(actual_latex_codes)}"
+        )
+    expected_content_codes = {
+        "CONTENT-DATE-INVALID",
+        "CONTENT-DATE-WEEKDAY",
+        "CONTENT-YEAR-RANGE",
+        "CONTENT-REF-AFTER-ISSUE",
+        "CONTENT-BASIS-ORDER",
+        "CONTENT-DEADLINE-PAST",
+        "CONTENT-RECIPIENT-MISMATCH",
+        "CONTENT-TEXT-PERCENT",
+        "CONTENT-TABLE-TOTAL",
+        "CONTENT-TABLE-PERCENT",
+        "CURRENCY-DISTRICT-LEVEL",
+        "CURRENCY-FORMER-PROVINCE",
+        "CURRENCY-ADDRESS-3LEVEL",
+    }
+    actual_content_codes = {
+        code
+        for code in emitted_rule_codes
+        if code.startswith("CONTENT-") or code.startswith("CURRENCY-")
+    }
+    if actual_content_codes != expected_content_codes:
+        raise RuntimeError(
+            "The ContentReview finding registry changed without an explicit policy update. "
+            f"expected={sorted(expected_content_codes)}, actual={sorted(actual_content_codes)}"
         )
     globally_normalized_format_codes = {
         "FORMAT-BODY-STYLE",
@@ -221,6 +251,9 @@ def validate() -> dict:
             )
         one_click_policy_sections.append(method.group(0))
     one_click_policy_source = "\n".join(one_click_policy_sections)
+    content_report_only_source = one_click_policy_sections[
+        one_click_policy_method_names.index("IsExplicitReportOnlyFinding")
+    ]
 
     unacknowledged_rule_codes = sorted(
         code
@@ -230,6 +263,16 @@ def validate() -> dict:
         and not (
             code.startswith("LATEX-")
             and 'StartsWith("LATEX-", StringComparison.Ordinal)' in one_click_policy_source
+        )
+        # Content review is report-only: only the explicit report-only policy may
+        # acknowledge these prefixes, never a repair path.
+        and not (
+            code.startswith("CONTENT-")
+            and 'StartsWith("CONTENT-", StringComparison.Ordinal)' in content_report_only_source
+        )
+        and not (
+            code.startswith("CURRENCY-")
+            and 'StartsWith("CURRENCY-", StringComparison.Ordinal)' in content_report_only_source
         )
     )
     if unacknowledged_rule_codes:

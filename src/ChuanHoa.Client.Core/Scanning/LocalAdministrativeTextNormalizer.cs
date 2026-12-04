@@ -15,7 +15,8 @@ namespace ChuanHoa.Client.Core.Scanning
         public const string NationalMotto = "Độc lập - Tự do - Hạnh phúc";
 
         private static readonly Regex CodeNumber = new Regex(
-            @"^\s*Số\s*:?[\s]*(?<number>\d+)\s*(?:[/\-])?\s*(?<notation>[^\r\n]*)$",
+            // "91.3" is one number (a sub-number): the dot is never a separator.
+            @"^\s*Số\s*:?[\s]*(?<number>\d+(?:\.\d+)*)\s*(?:[/\-])?\s*(?<notation>[^\r\n]*)$",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
             TimeSpan.FromMilliseconds(200));
 

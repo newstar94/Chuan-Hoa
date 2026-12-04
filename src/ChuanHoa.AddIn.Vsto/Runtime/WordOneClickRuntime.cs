@@ -1056,6 +1056,12 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
 
         private static bool IsExplicitReportOnlyFinding(AnnotationFinding finding)
         {
+            // Content review and 2025 currency findings point at facts only the author
+            // can settle (a wrong date, sum, recipient or place name). 1-Click keeps
+            // every existing repair and leaves these as comments.
+            if (finding.RuleCode.StartsWith("CONTENT-", StringComparison.Ordinal) ||
+                finding.RuleCode.StartsWith("CURRENCY-", StringComparison.Ordinal))
+                return true;
             switch (finding.RuleCode)
             {
                 case "ND30-PL1-M2-K6B-CITE":
@@ -1489,6 +1495,14 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                     !ComponentTextNormalizer.IsUppercaseNationalTitle(paragraph.Text))
                     range.Case = Word.WdCharacterCase.wdUpperCase;
                 range.ParagraphFormat.Alignment = style.Alignment;
+                // A centered component ("(Kèm theo Quyết định…)", appendix titles,
+                // signer) with an inherited body indent sits visibly off-center.
+                if (style.Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter)
+                {
+                    range.ParagraphFormat.LeftIndent = 0f;
+                    range.ParagraphFormat.RightIndent = 0f;
+                    range.ParagraphFormat.FirstLineIndent = 0f;
+                }
                 if (!party && role != "nationalTitle" && role != "nationalMotto" &&
                     role != "organName" && role != "superiorOrganName")
                     NormalizeNd30ContentLineSpacing(range);
@@ -1954,6 +1968,41 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
         /// relative-position mode changes or keeps the old number; both cases are
         /// handled by comparing with the expected paragraph-relative offset.
         /// </summary>
+        /// <summary>
+        /// Space before the anchor paragraph that Word actually lays out: none when
+        /// the paragraph starts a page (Word drops it there).
+        /// </summary>
+        private static double ReadAppliedSpaceBefore(Word.Range anchor, double firstLineTop)
+        {
+            Word.Paragraphs? paragraphs = null;
+            Word.Paragraph? paragraph = null;
+            Word.Sections? sections = null;
+            Word.Section? section = null;
+            Word.PageSetup? setup = null;
+            try
+            {
+                paragraphs = anchor.Paragraphs;
+                if (paragraphs.Count < 1) return 0d;
+                paragraph = paragraphs[1];
+                var spaceBefore = paragraph.SpaceBefore;
+                if (spaceBefore <= 0f || spaceBefore >= 9999f) return 0d;
+                sections = anchor.Sections;
+                if (sections.Count > 0)
+                {
+                    section = sections[1];
+                    setup = section.PageSetup;
+                    if (firstLineTop - setup.TopMargin < spaceBefore - .5d) return 0d;
+                }
+                return spaceBefore;
+            }
+            catch (COMException) { return 0d; }
+            finally
+            {
+                Release(setup); Release(section); Release(sections);
+                Release(paragraph); Release(paragraphs);
+            }
+        }
+
         private static void AnchorLineToParagraph(Word.Shape shape, Word.Range lineAnchor, float pageTop)
         {
             try
@@ -1964,10 +2013,15 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                     shape.LockAnchor = 0;
                     return;
                 }
-                var expected = (float)(pageTop - anchorTop.Value);
+                // Word measures a paragraph-relative position from the top of the
+                // paragraph including its space before, not from its first text line.
+                // Ignoring it lifted the rule by that space (6 pt after a header
+                // table) onto the baseline of the organ name and the motto.
+                var origin = anchorTop.Value - ReadAppliedSpaceBefore(lineAnchor, anchorTop.Value);
+                var expected = (float)(pageTop - origin);
                 shape.RelativeVerticalPosition =
                     Word.WdRelativeVerticalPosition.wdRelativeVerticalPositionParagraph;
-                if (Math.Abs(shape.Top - expected) > 6f) shape.Top = expected;
+                if (Math.Abs(shape.Top - expected) > .5f) shape.Top = expected;
                 shape.LockAnchor = -1;
             }
             catch (COMException)
@@ -2520,7 +2574,14 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                     try
                     {
                         table = tables[index];
-                        if (!IsLikelyDataTable(table)) continue;
+                        // Every data table must fit the paper: scale it to the text
+                        // width of its own section (portrait or landscape).
+                        var fitted = IsGridTable(table) && WordTableWidthFitter.Fit(table);
+                        if (!IsLikelyDataTable(table))
+                        {
+                            if (fitted) count++;
+                            continue;
+                        }
                         // Repeat and keep together only the header row. Forbidding
                         // every row to break across pages left large blank areas
                         // below long quality-control rows in technical documents.
@@ -3571,6 +3632,12 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
             }
             catch (COMException) { }
             finally { Release(fields); Release(range); Release(item); }
+        }
+
+        private static bool IsGridTable(Word.Table table)
+        {
+            try { return table.Rows.Count >= 1 && table.Columns.Count >= 2; }
+            catch (COMException) { return false; }
         }
 
         private static bool IsLikelyDataTable(Word.Table table)

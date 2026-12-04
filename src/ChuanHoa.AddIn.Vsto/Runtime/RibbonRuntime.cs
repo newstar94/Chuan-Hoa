@@ -914,6 +914,10 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                     f.SourceFamily == AnnotationSourceFamily.LocalLanguage);
                 var latexFindings = result.Findings.Count(f =>
                     f.SourceFamily == AnnotationSourceFamily.LatexTypst);
+                var contentFindings = result.Findings.Count(f =>
+                    f.SourceFamily == AnnotationSourceFamily.ContentReview);
+                var currencyFindings = result.Findings.Count(f =>
+                    f.SourceFamily == AnnotationSourceFamily.Currency2025);
                 var unknownFindings = result.Findings.Count(f =>
                     f.SourceFamily == AnnotationSourceFamily.Unknown ||
                     f.SourceFamily == AnnotationSourceFamily.NotEvaluated);
@@ -925,6 +929,10 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                       (vbqpplFindings > 0 ? "  • VBQPPL (NĐ 187): " + vbqpplFindings + ".\n" : string.Empty) +
                       "  • Quy tắc ngôn ngữ/local: " + localFindings + ".\n" +
                       "  • Khuyến nghị LaTeX/Typst: " + latexFindings + ".\n" +
+                      (result.ContentReviewEnabled
+                          ? "  • Nội dung cần xem lại: " + contentFindings + ".\n" +
+                            "  • Thời sự 2025: " + currencyFindings + ".\n"
+                          : string.Empty) +
                       (unknownFindings > 0 ? "  • Chưa phân loại/chưa đánh giá: " + unknownFindings + ".\n" : string.Empty) +
                       "Heading học thuật nhận diện: " + result.AcademicHeadingCount +
                       " (cấp 1: " + result.HeadingLevel1Count +
@@ -933,6 +941,9 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                       (result.AcademicTypographyEnabled
                           ? "AcademicTypography: bật theo gói quy tắc có chữ ký.\n"
                           : "AcademicTypography: tắt theo gói quy tắc có chữ ký.\n") +
+                      (result.ContentReviewEnabled
+                          ? "Rà soát nội dung: bật theo gói quy tắc có chữ ký.\n"
+                          : "Rà soát nội dung: tắt theo gói quy tắc có chữ ký.\n") +
                       (result.NotEvaluatedRuleCodes.Count > 0
                           ? "Chưa thể đánh giá: " + string.Join(", ", result.NotEvaluatedRuleCodes) + ".\n"
                           : string.Empty);

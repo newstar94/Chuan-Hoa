@@ -54,7 +54,7 @@ namespace ChuanHoa.OneClickSmoke
                         Console.WriteLine("ONE_CLICK_AUTOSAVE_REGRESSION_PASS");
                         return 0;
                     }
-                    RunExistingDocument(args[0], directory);
+                    RunExistingDocument(args[0], directory, args.Length > 1 ? args[1] : null);
                     Console.WriteLine("ONE_CLICK_EXISTING_DOCUMENT_PASS");
                     return 0;
                 }
@@ -728,7 +728,7 @@ namespace ChuanHoa.OneClickSmoke
             return count;
         }
 
-        private static void RunExistingDocument(string sourcePath, string directory)
+        private static void RunExistingDocument(string sourcePath, string directory, string outputPath = null)
         {
             if (!File.Exists(sourcePath)) throw new FileNotFoundException("Smoke source document was not found.", sourcePath);
             var workingPath = Path.Combine(directory, Path.GetFileName(sourcePath));
@@ -758,6 +758,12 @@ namespace ChuanHoa.OneClickSmoke
                         " corrected_spelling=" + result.CorrectedSpellingItems +
                         " normalized_tables=" + result.NormalizedTables +
                         " inserted_lines=" + result.InsertedLines);
+                    if (!string.IsNullOrWhiteSpace(outputPath))
+                    {
+                        // Keep the normalized result for inspection (the source copy is untouched).
+                        document.SaveAs2(Path.GetFullPath(outputPath), Word.WdSaveFormat.wdFormatXMLDocument);
+                        Console.WriteLine("ONE_CLICK_EXISTING_SAVED " + Path.GetFullPath(outputPath));
+                    }
                 }
             }
             finally

@@ -369,8 +369,10 @@ namespace ChuanHoa.Client.Core.Scanning
             IReadOnlyList<string>? notEvaluatedRuleCodes = null,
             bool academicTypographyEnabled = false,
             int academicHeadingCount = 0, int headingLevel1Count = 0,
-            int headingLevel2Count = 0, int headingLevel3Count = 0)
+            int headingLevel2Count = 0, int headingLevel3Count = 0,
+            bool contentReviewEnabled = false)
         {
+            ContentReviewEnabled = contentReviewEnabled;
             ScanId = scanId; Lane = lane; RulePackId = rulePackId; DocumentFingerprint = documentFingerprint;
             Revision = revision; Findings = findings;
             RulePackVersion = rulePackVersion ?? string.Empty;
@@ -392,6 +394,8 @@ namespace ChuanHoa.Client.Core.Scanning
         public int DetectorPolicyVersion { get; }
         public IReadOnlyList<string> NotEvaluatedRuleCodes { get; }
         public bool AcademicTypographyEnabled { get; }
+        /// <summary>The signed ContentReview profile ran (CONTENT-*/CURRENCY-* findings are report-only).</summary>
+        public bool ContentReviewEnabled { get; }
         public int AcademicHeadingCount { get; }
         public int HeadingLevel1Count { get; }
         public int HeadingLevel2Count { get; }

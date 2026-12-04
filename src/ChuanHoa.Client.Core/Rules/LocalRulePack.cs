@@ -83,6 +83,53 @@ namespace ChuanHoa.Client.Core.Rules
             !string.IsNullOrWhiteSpace(code) && AutoFixCodeSet.Contains(code);
     }
 
+    /// <summary>
+    /// Closed registry of content-review findings. Every rule is report-only: the
+    /// profile parser rejects any auto-fix entry and 1-Click never changes text for
+    /// a CONTENT-/CURRENCY- finding (KeHoach_RaSoat_NoiDung_va_ThoiSu_2025.md).
+    /// </summary>
+    public static class ContentReviewRuleCodes
+    {
+        public const string DateInvalid = "CONTENT-DATE-INVALID";
+        public const string DateWeekday = "CONTENT-DATE-WEEKDAY";
+        public const string YearRange = "CONTENT-YEAR-RANGE";
+        public const string ReferenceAfterIssue = "CONTENT-REF-AFTER-ISSUE";
+        public const string BasisOrder = "CONTENT-BASIS-ORDER";
+        public const string DeadlinePast = "CONTENT-DEADLINE-PAST";
+        public const string RecipientMismatch = "CONTENT-RECIPIENT-MISMATCH";
+        public const string TextPercent = "CONTENT-TEXT-PERCENT";
+        public const string TableTotal = "CONTENT-TABLE-TOTAL";
+        public const string TablePercent = "CONTENT-TABLE-PERCENT";
+        public const string DistrictLevel = "CURRENCY-DISTRICT-LEVEL";
+        public const string FormerProvince = "CURRENCY-FORMER-PROVINCE";
+        public const string ThreeLevelAddress = "CURRENCY-ADDRESS-3LEVEL";
+
+        private static readonly IReadOnlyList<string> CanonicalCodes = Array.AsReadOnly(new[]
+        {
+            DateInvalid,
+            DateWeekday,
+            YearRange,
+            ReferenceAfterIssue,
+            BasisOrder,
+            DeadlinePast,
+            RecipientMismatch,
+            TextPercent,
+            TableTotal,
+            TablePercent,
+            DistrictLevel,
+            FormerProvince,
+            ThreeLevelAddress
+        });
+
+        private static readonly HashSet<string> CanonicalCodeSet =
+            new HashSet<string>(CanonicalCodes, StringComparer.Ordinal);
+
+        public static IReadOnlyList<string> All => CanonicalCodes;
+
+        public static bool IsCanonical(string code) =>
+            !string.IsNullOrWhiteSpace(code) && CanonicalCodeSet.Contains(code);
+    }
+
     public enum AdvisoryProfileStatus
     {
         DisabledNotConfigured = 0,
@@ -189,6 +236,88 @@ namespace ChuanHoa.Client.Core.Rules
             new AcademicTypographyAdvisoryProfile(status, diagnosticCode, detectorPolicyVersion);
     }
 
+    public sealed class ContentReviewAdvisoryThresholds
+    {
+        public ContentReviewAdvisoryThresholds(
+            int weekdayMaxGapCharacters,
+            int tableMinimumDataRows,
+            int percentMinimumMatchedRows,
+            double percentMajorityMinimum)
+        {
+            WeekdayMaxGapCharacters = weekdayMaxGapCharacters;
+            TableMinimumDataRows = tableMinimumDataRows;
+            PercentMinimumMatchedRows = percentMinimumMatchedRows;
+            PercentMajorityMinimum = percentMajorityMinimum;
+        }
+
+        /// <summary>Most characters allowed between a weekday name and the date it qualifies.</summary>
+        public int WeekdayMaxGapCharacters { get; }
+        /// <summary>Fewest data rows a table needs before its total row is checked.</summary>
+        public int TableMinimumDataRows { get; }
+        /// <summary>Fewest rows that must agree on a numerator/denominator pair for a % column.</summary>
+        public int PercentMinimumMatchedRows { get; }
+        /// <summary>Share of rows that must agree on that pair before other rows are reported.</summary>
+        public double PercentMajorityMinimum { get; }
+
+        internal static ContentReviewAdvisoryThresholds ConservativeDefaults { get; } =
+            new ContentReviewAdvisoryThresholds(16, 2, 3, .8d);
+    }
+
+    public sealed class ContentReviewAdvisoryProfile
+    {
+        public const string ProfileCode = "ContentReview";
+        public const int SupportedDetectorPolicyVersion = 1;
+
+        internal ContentReviewAdvisoryProfile(
+            AdvisoryProfileStatus status,
+            AdvisoryProfileDiagnosticCode diagnosticCode,
+            int detectorPolicyVersion,
+            IReadOnlyList<string>? enabledRuleCodes = null,
+            ContentReviewAdvisoryThresholds? thresholds = null)
+        {
+            Status = status;
+            DiagnosticCode = diagnosticCode;
+            DetectorPolicyVersion = detectorPolicyVersion;
+            EnabledRuleCodes = status == AdvisoryProfileStatus.Enabled
+                ? enabledRuleCodes ?? Array.Empty<string>()
+                : Array.Empty<string>();
+            Thresholds = thresholds ?? ContentReviewAdvisoryThresholds.ConservativeDefaults;
+        }
+
+        public string Code => ProfileCode;
+        public bool Enabled => Status == AdvisoryProfileStatus.Enabled;
+        public AdvisoryProfileStatus Status { get; }
+        public AdvisoryProfileDiagnosticCode DiagnosticCode { get; }
+        public int DetectorPolicyVersion { get; }
+        public IReadOnlyList<string> EnabledRuleCodes { get; }
+        public ContentReviewAdvisoryThresholds Thresholds { get; }
+
+        public bool IsRuleEnabled(string ruleCode) =>
+            Enabled && EnabledRuleCodes.Contains(ruleCode, StringComparer.Ordinal);
+
+        internal static ContentReviewAdvisoryProfile LegacyV1() =>
+            Disabled(AdvisoryProfileStatus.DisabledLegacyV1,
+                AdvisoryProfileDiagnosticCode.LegacyRulePackHasNoAdvisoryProfile);
+
+        internal static ContentReviewAdvisoryProfile NotConfigured() =>
+            Disabled(AdvisoryProfileStatus.DisabledNotConfigured,
+                AdvisoryProfileDiagnosticCode.AdvisoryProfileNotConfigured);
+
+        internal static ContentReviewAdvisoryProfile Malformed() =>
+            Disabled(AdvisoryProfileStatus.DisabledMalformed,
+                AdvisoryProfileDiagnosticCode.AdvisoryProfileMalformed);
+
+        internal static ContentReviewAdvisoryProfile UnsupportedPolicyVersion(int detectorPolicyVersion) =>
+            Disabled(AdvisoryProfileStatus.DisabledUnsupportedPolicyVersion,
+                AdvisoryProfileDiagnosticCode.DetectorPolicyVersionUnsupported, detectorPolicyVersion);
+
+        private static ContentReviewAdvisoryProfile Disabled(
+            AdvisoryProfileStatus status,
+            AdvisoryProfileDiagnosticCode diagnosticCode,
+            int detectorPolicyVersion = 0) =>
+            new ContentReviewAdvisoryProfile(status, diagnosticCode, detectorPolicyVersion);
+    }
+
     public sealed class LocalRulePack
     {
         public LocalRulePack(string packId, string version, DateTimeOffset notBeforeUtc, DateTimeOffset expiresAtUtc,
@@ -206,7 +335,8 @@ namespace ChuanHoa.Client.Core.Rules
              double subjectLineMinRatio = 0.3, double subjectLineMaxRatio = 0.55,
              double partyTitleLineMinRatio = 0.8, double partyTitleLineMaxRatio = 1.2,
              IReadOnlyList<string>? lexicon = null,
-             AcademicTypographyAdvisoryProfile? academicTypography = null)
+             AcademicTypographyAdvisoryProfile? academicTypography = null,
+             ContentReviewAdvisoryProfile? contentReview = null)
         {
             PackId = packId; Version = version; NotBeforeUtc = notBeforeUtc; ExpiresAtUtc = expiresAtUtc;
             MinimumClientReleaseId = minimumClientReleaseId; A4WidthMm = a4WidthMm; A4HeightMm = a4HeightMm;
@@ -224,6 +354,7 @@ namespace ChuanHoa.Client.Core.Rules
              PartyTitleLineMinRatio = partyTitleLineMinRatio; PartyTitleLineMaxRatio = partyTitleLineMaxRatio;
              Lexicon = lexicon ?? Array.Empty<string>();
              AcademicTypography = academicTypography ?? AcademicTypographyAdvisoryProfile.NotConfigured();
+             ContentReview = contentReview ?? ContentReviewAdvisoryProfile.NotConfigured();
         }
 
         public string PackId { get; }
@@ -263,6 +394,7 @@ namespace ChuanHoa.Client.Core.Rules
          public double PartyTitleLineMaxRatio { get; }
          public IReadOnlyList<string> Lexicon { get; }
          public AcademicTypographyAdvisoryProfile AcademicTypography { get; }
+         public ContentReviewAdvisoryProfile ContentReview { get; }
      }
 
      public static class LocalRulePackParser
@@ -312,9 +444,11 @@ namespace ChuanHoa.Client.Core.Rules
             var organLine = LineRatioRange(format, "organLineMinRatio", "organLineMaxRatio", .3, .55);
              var subjectLine = LineRatioRange(format, "subjectLineMinRatio", "subjectLineMaxRatio", .3, .55);
              var partyTitleLine = LineRatioRange(format, "partyTitleLineMinRatio", "partyTitleLineMaxRatio", .8, 1.2);
-             var academicTypography = schema == LegacySchema
-                 ? AcademicTypographyAdvisoryProfile.LegacyV1()
-                 : ParseAcademicTypographyBoundary(root);
+             var advisory = schema == LegacySchema
+                 ? Tuple.Create(AcademicTypographyAdvisoryProfile.LegacyV1(), ContentReviewAdvisoryProfile.LegacyV1())
+                 : ParseAdvisoryProfilesBoundary(root);
+             var academicTypography = advisory.Item1;
+             var contentReview = advisory.Item2;
              return new LocalRulePack(Attr(root, "packId"), Attr(root, "version"), notBefore, expires, minimumClient,
                 Number(format, "a4WidthMm"), Number(format, "a4HeightMm"), Number(format, "topMinMm"),
                 Number(format, "topMaxMm"), Number(format, "bottomMinMm"), Number(format, "bottomMaxMm"),
@@ -326,36 +460,122 @@ namespace ChuanHoa.Client.Core.Rules
                 capitalizations, abbreviations,
                  mottoLine.Item1, mottoLine.Item2, organLine.Item1, organLine.Item2,
                  subjectLine.Item1, subjectLine.Item2, partyTitleLine.Item1, partyTitleLine.Item2,
-                 lexicon, academicTypography);
+                 lexicon, academicTypography, contentReview);
          }
 
-         private static AcademicTypographyAdvisoryProfile ParseAcademicTypographyBoundary(XElement root)
+         /// <summary>
+         /// One container holds at most one profile per known code. A structural
+         /// defect (unknown or duplicate code, foreign element, extra container)
+         /// disables every advisory profile; a defect inside one profile disables
+         /// only that profile. Both paths fail closed.
+         /// </summary>
+         private static Tuple<AcademicTypographyAdvisoryProfile, ContentReviewAdvisoryProfile>
+             ParseAdvisoryProfilesBoundary(XElement root)
          {
+             XElement[] profiles;
              try
              {
                  var containers = root.Elements("advisoryProfiles").ToArray();
-                 if (containers.Length == 0) return AcademicTypographyAdvisoryProfile.NotConfigured();
+                 if (containers.Length == 0)
+                     return Tuple.Create(AcademicTypographyAdvisoryProfile.NotConfigured(),
+                         ContentReviewAdvisoryProfile.NotConfigured());
                  if (containers.Length != 1) throw new FormatException("Duplicate advisory profile containers.");
-                 return ParseAcademicTypography(containers[0]);
+                 ValidateAttributes(containers[0], Array.Empty<string>());
+                 profiles = containers[0].Elements().ToArray();
+                 if (profiles.Length == 0 || profiles.Any(item =>
+                         !string.IsNullOrEmpty(item.Name.NamespaceName) || item.Name.LocalName != "profile"))
+                     throw new FormatException("Advisory profile is missing or ambiguous.");
+                 var codes = profiles.Select(item => (string)item.Attribute("code") ?? string.Empty).ToArray();
+                 if (codes.Any(code => code != AcademicTypographyAdvisoryProfile.ProfileCode &&
+                         code != ContentReviewAdvisoryProfile.ProfileCode))
+                     throw new FormatException("Advisory profile code is unsupported.");
+                 if (codes.Distinct(StringComparer.Ordinal).Count() != codes.Length)
+                     throw new FormatException("Duplicate advisory profile code.");
              }
-             catch (Exception exception) when (
-                 exception is FormatException ||
-                 exception is InvalidOperationException ||
-                 exception is ArgumentException ||
-                 exception is OverflowException)
+             catch (Exception exception) when (IsProfileDefect(exception))
              {
-                 return AcademicTypographyAdvisoryProfile.Malformed();
+                 return Tuple.Create(AcademicTypographyAdvisoryProfile.Malformed(),
+                     ContentReviewAdvisoryProfile.Malformed());
              }
+
+             var academicElement = profiles.FirstOrDefault(item =>
+                 (string)item.Attribute("code") == AcademicTypographyAdvisoryProfile.ProfileCode);
+             var contentElement = profiles.FirstOrDefault(item =>
+                 (string)item.Attribute("code") == ContentReviewAdvisoryProfile.ProfileCode);
+             AcademicTypographyAdvisoryProfile academic;
+             ContentReviewAdvisoryProfile content;
+             try
+             {
+                 academic = academicElement == null
+                     ? AcademicTypographyAdvisoryProfile.NotConfigured()
+                     : ParseAcademicTypography(academicElement);
+             }
+             catch (Exception exception) when (IsProfileDefect(exception))
+             {
+                 academic = AcademicTypographyAdvisoryProfile.Malformed();
+             }
+             try
+             {
+                 content = contentElement == null
+                     ? ContentReviewAdvisoryProfile.NotConfigured()
+                     : ParseContentReview(contentElement);
+             }
+             catch (Exception exception) when (IsProfileDefect(exception))
+             {
+                 content = ContentReviewAdvisoryProfile.Malformed();
+             }
+             return Tuple.Create(academic, content);
          }
 
-         private static AcademicTypographyAdvisoryProfile ParseAcademicTypography(XElement container)
-         {
-             ValidateAttributes(container, Array.Empty<string>());
-             var profiles = container.Elements().ToArray();
-             if (profiles.Length != 1 || profiles[0].Name.LocalName != "profile")
-                 throw new FormatException("AcademicTypography advisory profile is missing or ambiguous.");
+         private static bool IsProfileDefect(Exception exception) =>
+             exception is FormatException ||
+             exception is InvalidOperationException ||
+             exception is ArgumentException ||
+             exception is OverflowException;
 
-             var profile = profiles[0];
+         private static ContentReviewAdvisoryProfile ParseContentReview(XElement profile)
+         {
+             ValidateAttributes(profile, new[] { "code", "enabled", "detectorPolicyVersion" });
+             bool enabled;
+             if (!bool.TryParse(Attr(profile, "enabled"), out enabled))
+                 throw new FormatException("Advisory profile enabled flag is invalid.");
+             var detectorPolicyVersion = Integer(profile, "detectorPolicyVersion");
+
+             var enabledRules = ParseRuleCodes(RequiredSingleElement(profile, "enabledRules"),
+                 ContentReviewRuleCodes.IsCanonical, code => false, "ContentReview");
+             // Content review is report-only: the container must exist and stay empty.
+             ParseRuleCodes(RequiredSingleElement(profile, "autoFixRules"),
+                 ContentReviewRuleCodes.IsCanonical, code => false, "ContentReview", true);
+
+             var thresholdElement = RequiredSingleElement(profile, "thresholds");
+             ValidateNoUnexpectedChildren(profile, new[] { "enabledRules", "autoFixRules", "thresholds" });
+             ValidateAttributes(thresholdElement, new[]
+             {
+                 "weekdayMaxGapCharacters", "tableMinimumDataRows",
+                 "percentMinimumMatchedRows", "percentMajorityMinimum"
+             });
+             if (thresholdElement.Elements().Any())
+                 throw new FormatException("Advisory thresholds cannot contain child elements.");
+             var thresholds = new ContentReviewAdvisoryThresholds(
+                 BoundedInteger(thresholdElement, "weekdayMaxGapCharacters", 1, 40),
+                 BoundedInteger(thresholdElement, "tableMinimumDataRows", 2, 50),
+                 BoundedInteger(thresholdElement, "percentMinimumMatchedRows", 2, 50),
+                 BoundedNumber(thresholdElement, "percentMajorityMinimum", .5d, 1d));
+
+             if (detectorPolicyVersion != ContentReviewAdvisoryProfile.SupportedDetectorPolicyVersion)
+                 return ContentReviewAdvisoryProfile.UnsupportedPolicyVersion(detectorPolicyVersion);
+
+             return new ContentReviewAdvisoryProfile(
+                 enabled ? AdvisoryProfileStatus.Enabled : AdvisoryProfileStatus.DisabledByPolicy,
+                 enabled ? AdvisoryProfileDiagnosticCode.ProfileEnabled :
+                     AdvisoryProfileDiagnosticCode.ProfileDisabledByPolicy,
+                 detectorPolicyVersion,
+                 enabledRules,
+                 thresholds);
+         }
+
+         private static AcademicTypographyAdvisoryProfile ParseAcademicTypography(XElement profile)
+         {
              ValidateAttributes(profile, new[] { "code", "enabled", "detectorPolicyVersion" });
              if (Attr(profile, "code") != AcademicTypographyAdvisoryProfile.ProfileCode)
                  throw new FormatException("Advisory profile code is unsupported.");
@@ -365,8 +585,10 @@ namespace ChuanHoa.Client.Core.Rules
                  throw new FormatException("Advisory profile enabled flag is invalid.");
              var detectorPolicyVersion = Integer(profile, "detectorPolicyVersion");
 
-             var enabledRules = ParseRuleCodes(RequiredSingleElement(profile, "enabledRules"), false);
-             var autoFixRules = ParseRuleCodes(RequiredSingleElement(profile, "autoFixRules"), true);
+             var enabledRules = ParseRuleCodes(RequiredSingleElement(profile, "enabledRules"),
+                 AcademicTypographyRuleCodes.IsCanonical, AcademicTypographyRuleCodes.CanAutoFix, "AcademicTypography");
+             var autoFixRules = ParseRuleCodes(RequiredSingleElement(profile, "autoFixRules"),
+                 AcademicTypographyRuleCodes.IsCanonical, AcademicTypographyRuleCodes.CanAutoFix, "AcademicTypography", true);
              if (autoFixRules.Any(code => !enabledRules.Contains(code, StringComparer.Ordinal)))
                  throw new FormatException("Advisory auto-fix rule is not enabled.");
 
@@ -398,7 +620,9 @@ namespace ChuanHoa.Client.Core.Rules
                  thresholds);
          }
 
-         private static IReadOnlyList<string> ParseRuleCodes(XElement container, bool autoFix)
+         private static IReadOnlyList<string> ParseRuleCodes(XElement container,
+             Func<string, bool> isCanonical, Func<string, bool> canAutoFix, string profileCode,
+             bool autoFix = false)
          {
              ValidateAttributes(container, Array.Empty<string>());
              if (container.Elements().Any(item => item.Name.LocalName != "rule"))
@@ -410,11 +634,11 @@ namespace ChuanHoa.Client.Core.Rules
                  ValidateAttributes(rule, new[] { "code" });
                  if (rule.Elements().Any()) throw new FormatException("Advisory rule cannot contain child elements.");
                  var code = Attr(rule, "code");
-                 if (!AcademicTypographyRuleCodes.IsCanonical(code))
-                     throw new FormatException("Unknown AcademicTypography rule code.");
-                 if (autoFix && !AcademicTypographyRuleCodes.CanAutoFix(code))
-                     throw new FormatException("AcademicTypography auto-fix rule is not permitted.");
-                 if (!seen.Add(code)) throw new FormatException("Duplicate AcademicTypography rule code.");
+                 if (!isCanonical(code))
+                     throw new FormatException("Unknown " + profileCode + " rule code.");
+                 if (autoFix && !canAutoFix(code))
+                     throw new FormatException(profileCode + " auto-fix rule is not permitted.");
+                 if (!seen.Add(code)) throw new FormatException("Duplicate " + profileCode + " rule code.");
                  result.Add(code);
              }
              return result.AsReadOnly();
