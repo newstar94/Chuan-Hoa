@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using System.Deployment.Application;
 using ChuanHoa.AddIn.Vsto.Ribbon;
+using ChuanHoa.Client.Core.Academic;
 using ChuanHoa.Client.Core.Annotations;
 using ChuanHoa.Client.Core.Scanning;
 using ChuanHoa.Client.Core.Text;
@@ -57,6 +59,12 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
         private readonly WordLocalScanRuntime _localScanRuntime;
         private readonly WordLocalCommandRuntime _localCommandRuntime;
         private readonly WordOneClickRuntime _oneClickRuntime;
+        private readonly WordAcademicDocumentRuntime _academicRuntime;
+        private readonly AcademicProfileStore _academicProfiles = new AcademicProfileStore();
+        // Documents the user marked as "Thuyết minh / Đồ án" in Thiết lập. Keyed by the
+        // per-document context, so the choice disappears with the document.
+        private readonly ConditionalWeakTable<DocumentContext, object> _academicDocuments =
+            new ConditionalWeakTable<DocumentContext, object>();
         private readonly RibbonImageProvider _imageProvider = new RibbonImageProvider();
         private readonly Dictionary<string, Action> _buttonCommands;
         private readonly System.Windows.Forms.Timer _accessRefreshTimer;
@@ -80,6 +88,7 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
             _localAccessManager = new LocalAccessManager(assemblyVersion == null ? "1.0.0.0" : assemblyVersion.ToString());
             _documentReadRuntime = new WordDocumentReadRuntime(_application, _localAccessManager);
             _localScanRuntime = new WordLocalScanRuntime(_application, _localAccessManager);
+            _academicRuntime = new WordAcademicDocumentRuntime(_application, _documentReadRuntime);
             _localCommandRuntime = new WordLocalCommandRuntime(_application, _localAccessManager,
                 TryGetCurrentDocument, TryGetCurrentDocumentFingerprint);
             _oneClickRuntime = new WordOneClickRuntime(_application, _localAccessManager);
@@ -89,8 +98,8 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
             _accessRefreshTimer.Tick += OnAccessRefreshTimerTick;
             _buttonCommands = new Dictionary<string, Action>(StringComparer.Ordinal)
             {
-                { "btnAutoFixAll2026", RunOneClick },
-                { "btnKiemTra", RunFormatScan },
+                { "btnAutoFixAll2026", RunOneClickForSelectedKind },
+                { "btnKiemTra", RunFormatScanForSelectedKind },
                 { "btnKiemTraChinhTa", RunSpellingScan },
                 { "btnSuaTatCaChinhTa", RunQuickFixAllSpelling },
                 { "btnSuaLoiDangChon", RunSelectedFindingFix },
@@ -261,17 +270,36 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
 
         private void ShowRecognitionSettings()
         {
+            var context = TryGetActiveContext();
             using (var dialog = new Form { Text = "Thiết lập nhận diện", Width = 420, Height = 210,
                 FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
                 MinimizeBox = false, MaximizeBox = false })
+            using (var kind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList })
             using (var regime = new ComboBox { Left = 105, Top = 20, Width = 275, DropDownStyle = ComboBoxStyle.DropDownList })
             using (var type = new ComboBox { Left = 105, Top = 65, Width = 275, DropDownStyle = ComboBoxStyle.DropDownList })
+            using (var profile = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList })
+            using (var manageProfiles = new Button { Text = "Quản lý…", AutoSize = true })
             {
+                kind.Items.AddRange(new object[] { "Văn bản hành chính (theo Quy định)", "Thuyết minh / Đồ án / Luận văn" });
+                kind.SelectedIndex = IsAcademicDocument(context) ? 1 : 0;
                 regime.Items.AddRange(new object[] { "VB hành chính (NĐ 30)", "Viettel (QĐ 11095)", "VB của Đảng (HD 05)",
                     "VB quy phạm pháp luật (NĐ 78, NĐ 187)" });
                 regime.SelectedIndex = Math.Max(0, Math.Min(RegimeItemIds.Length - 1, GetSelectedItemIndex("ddQuyDinh")));
                 for (var i = 0; i < DocumentTypeItemCount; i++) type.Items.Add(GetDocumentTypeItemLabel(i));
                 type.SelectedIndex = Math.Max(0, Math.Min(type.Items.Count - 1, GetSelectedItemIndex("ddLoaiVanBan")));
+                void ReloadProfiles(string? selectId)
+                {
+                    _academicProfiles.Reload();
+                    var target = selectId ?? _academicProfiles.Selected.Id;
+                    profile.Items.Clear();
+                    foreach (var item in _academicProfiles.All())
+                    {
+                        var index = profile.Items.Add(new AcademicProfileChoice(item));
+                        if (string.Equals(item.Id, target, StringComparison.OrdinalIgnoreCase)) profile.SelectedIndex = index;
+                    }
+                    if (profile.SelectedIndex < 0 && profile.Items.Count > 0) profile.SelectedIndex = 0;
+                }
+                ReloadProfiles(null);
                 var oldRegime = regime.SelectedIndex;
                 var oldType = type.SelectedIndex;
                 var save = new Button { Text = "Áp dụng", Left = 205, Top = 115, DialogResult = DialogResult.OK };
@@ -279,35 +307,145 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                 dialog.Font = new System.Drawing.Font("Segoe UI", 9F);
                 dialog.AutoScaleMode = AutoScaleMode.Font;
                 dialog.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
-                dialog.ClientSize = new System.Drawing.Size(480, 240);
+                dialog.ClientSize = new System.Drawing.Size(560, 360);
                 dialog.BackColor = System.Drawing.SystemColors.Window;
                 var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24),
-                    ColumnCount = 2, RowCount = 4 };
+                    ColumnCount = 3, RowCount = 7 };
                 layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                for (var row = 0; row < 6; row++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-                var hint = new Label { AutoSize = true, Text = "Chọn thủ công khi kết quả nhận diện chưa phù hợp.",
+                var hint = new Label { AutoSize = true, MaximumSize = new System.Drawing.Size(500, 0),
+                    Text = "Chọn thủ công khi kết quả nhận diện chưa phù hợp. “Kiểm tra thể thức” và " +
+                        "“CHUẨN HÓA TOÀN BỘ” chạy theo Kiểu tài liệu chọn ở đây.",
                     Margin = new Padding(0, 0, 0, 22) };
-                layout.Controls.Add(hint, 0, 0); layout.SetColumnSpan(hint, 2);
-                layout.Controls.Add(new Label { Text = "Quy định", AutoSize = true, Margin = new Padding(0, 6, 16, 16) }, 0, 1);
-                layout.Controls.Add(new Label { Text = "Loại văn bản", AutoSize = true, Margin = new Padding(0, 6, 16, 16) }, 0, 2);
-                regime.Dock = DockStyle.Fill; type.Dock = DockStyle.Fill;
-                regime.Margin = type.Margin = new Padding(0, 0, 0, 16);
-                layout.Controls.Add(regime, 1, 1); layout.Controls.Add(type, 1, 2);
+                layout.Controls.Add(hint, 0, 0); layout.SetColumnSpan(hint, 3);
+                Label RowLabel(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(0, 6, 16, 16) };
+                layout.Controls.Add(RowLabel("Kiểu tài liệu"), 0, 1);
+                layout.Controls.Add(RowLabel("Quy định"), 0, 2);
+                layout.Controls.Add(RowLabel("Loại văn bản"), 0, 3);
+                layout.Controls.Add(RowLabel("Bộ thông số"), 0, 4);
+                foreach (var combo in new[] { kind, regime, type, profile })
+                { combo.Dock = DockStyle.Fill; combo.Margin = new Padding(0, 0, 0, 16); }
+                manageProfiles.Margin = new Padding(8, 0, 0, 16);
+                layout.Controls.Add(kind, 1, 1); layout.SetColumnSpan(kind, 2);
+                layout.Controls.Add(regime, 1, 2); layout.SetColumnSpan(regime, 2);
+                layout.Controls.Add(type, 1, 3); layout.SetColumnSpan(type, 2);
+                layout.Controls.Add(profile, 1, 4); layout.Controls.Add(manageProfiles, 2, 4);
+                var profileNote = new Label { AutoSize = true, MaximumSize = new System.Drawing.Size(500, 0),
+                    ForeColor = System.Drawing.SystemColors.GrayText, Margin = new Padding(0, 0, 0, 12),
+                    Text = "Bộ thông số quy định lề, font, cỡ chữ, giãn dòng, tiêu đề, chú thích Hình/Bảng và số trang. " +
+                        "“Quản lý…” để xem chi tiết hoặc học thông số từ một file mẫu đã trình bày đúng." };
+                layout.Controls.Add(profileNote, 1, 5); layout.SetColumnSpan(profileNote, 2);
+                void UpdateKindState()
+                {
+                    var academic = kind.SelectedIndex == 1;
+                    regime.Enabled = type.Enabled = !academic;
+                    profile.Enabled = manageProfiles.Enabled = profileNote.Enabled = academic;
+                }
+                kind.SelectedIndexChanged += (_, __) => UpdateKindState();
+                UpdateKindState();
+                manageProfiles.Click += (_, __) =>
+                {
+                    AcademicDialogs.ShowProfiles(_academicProfiles, LearnFromTemplateGuarded);
+                    ReloadProfiles(null);
+                };
                 var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
                 foreach (var button in new[] { cancel, save })
                 { button.AutoSize = true; button.MinimumSize = new System.Drawing.Size(96, 34); buttons.Controls.Add(button); }
-                layout.Controls.Add(buttons, 0, 3); layout.SetColumnSpan(buttons, 2);
+                layout.Controls.Add(buttons, 0, 6); layout.SetColumnSpan(buttons, 3);
                 dialog.Controls.Add(layout);
                 dialog.AcceptButton = save; dialog.CancelButton = cancel;
                 if (dialog.ShowDialog() != DialogResult.OK) return;
+                if (kind.SelectedIndex == 1)
+                {
+                    if (profile.SelectedItem is AcademicProfileChoice choice) _academicProfiles.Select(choice.Profile.Id);
+                    SetAcademicDocument(context, true);
+                    return;
+                }
+                SetAcademicDocument(context, false);
                 if (regime.SelectedIndex != oldRegime)
                     SelectDropDownItem("ddQuyDinh", RegimeItemIds[regime.SelectedIndex], regime.SelectedIndex);
                 if (type.SelectedIndex != oldType)
                     SelectDropDownItem("ddLoaiVanBan", "", type.SelectedIndex);
+            }
+        }
+
+        private sealed class AcademicProfileChoice
+        {
+            public AcademicProfileChoice(AcademicFormattingProfile profile) { Profile = profile; }
+            public AcademicFormattingProfile Profile { get; }
+            public override string ToString() => Profile.Name + (Profile.BuiltIn ? string.Empty : "  (của bạn)");
+        }
+
+        private bool IsAcademicDocument(DocumentContext? context)
+        {
+            return context != null && _academicDocuments.TryGetValue(context, out _);
+        }
+
+        private void SetAcademicDocument(DocumentContext? context, bool academic)
+        {
+            if (context == null) return;
+            _academicDocuments.Remove(context);
+            if (academic) _academicDocuments.Add(context, new object());
+        }
+
+        private void RunOneClickForSelectedKind()
+        {
+            if (IsAcademicDocument(TryGetActiveContext())) RunAcademicFormat(confirm: true);
+            else RunOneClick();
+        }
+
+        private void RunFormatScanForSelectedKind()
+        {
+            if (IsAcademicDocument(TryGetActiveContext())) RunAcademicInspection();
+            else RunFormatScan();
+        }
+
+        private void RunAcademicInspection()
+        {
+            AcademicLintReport? report = null;
+            RunAnalysisBackedLocalCommand("Kiểm tra thể thức (thuyết minh)", context =>
+            {
+                var document = TryGetCurrentDocument();
+                if (document == null) throw new InvalidOperationException("Hãy mở một tài liệu Word.");
+                report = _academicRuntime.Inspect(context, document, _academicProfiles.Selected);
+                return string.Empty;
+            });
+            // The report opens after the operation lock is released, so the user can
+            // start normalization from it.
+            if (report != null && AcademicDialogs.ShowReport(report)) RunAcademicFormat(confirm: false);
+        }
+
+        private void RunAcademicFormat(bool confirm)
+        {
+            var profile = _academicProfiles.Selected;
+            if (confirm && !AcademicDialogs.ConfirmFormat(profile)) return;
+            AcademicFormatResult? result = null;
+            RunAnalysisBackedLocalCommand("Chuẩn hóa toàn bộ (thuyết minh)", context =>
+            {
+                var document = TryGetCurrentDocument();
+                if (document == null) throw new InvalidOperationException("Hãy mở một tài liệu Word.");
+                var formatted = _academicRuntime.Format(context, document, profile, _currentDocumentOperation);
+                result = formatted;
+                return formatted.BackupPath;
+            });
+            if (result != null)
+                AcademicDialogs.ShowResult("Chuẩn hóa toàn bộ hoàn tất",
+                    "Bộ thông số: " + profile.Name + "\n\n" + result.ToText(), result.Warnings.Count > 0);
+        }
+
+        /// <summary>Opening a sample is a Word operation: serialize it with other commands.</summary>
+        private AcademicTemplateExtraction LearnFromTemplateGuarded(string path)
+        {
+            if (Interlocked.CompareExchange(ref _documentOperationInProgress, 1, 0) != 0)
+                throw new InvalidOperationException("Ứng dụng đang xử lý tài liệu. Hãy chờ thao tác hiện tại hoàn tất.");
+            try { return _academicRuntime.LearnFromTemplate(path); }
+            finally
+            {
+                Interlocked.Exchange(ref _documentOperationInProgress, 0);
+                InvalidateAll();
             }
         }
 

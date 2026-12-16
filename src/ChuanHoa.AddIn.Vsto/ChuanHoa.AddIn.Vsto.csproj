@@ -156,6 +156,9 @@
     <Compile Include="Runtime\WordTextMeasurement.cs" />
     <Compile Include="Runtime\WordMutationRuntime.cs" />
     <Compile Include="Runtime\RibbonImageProvider.cs" />
+    <Compile Include="Runtime\AcademicProfileStore.cs" />
+    <Compile Include="Runtime\AcademicDialogs.cs" />
+    <Compile Include="Runtime\WordAcademicDocumentRuntime.cs" />
     <Compile Include="Ribbon\ResetLabelLayout.cs" />
     <EmbeddedResource Include="Ribbon\ChuanHoaRibbon.xml">
       <LogicalName>ChuanHoa.AddIn.Vsto.Ribbon.ChuanHoaRibbon.xml</LogicalName>
