@@ -21,8 +21,11 @@ namespace ChuanHoa.Client.Core.Text
         private static readonly Regex PeriodFollowedByLetterRegex = new Regex(
             @"(?<!\b(?:v|PGS|GS|BS|Th|TP))\.(?!(?:v\b|TS\b|S\b|CKI\b|CKII\b|HCM\b))([A-Za-zÀ-ỹ]|\uE000)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        // Protect file names and newer domains as well as the original URL/email cases.
+        // A generic dotted token requires a lowercase ASCII suffix, so a sentence
+        // boundary such as "xong.Tiếp" still receives its missing space.
         private static readonly Regex UrlOrEmailRegex = new Regex(
-            @"(?:https?://[^\s<>""'()]+|www\.[^\s<>""'()]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![@\w.-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:vn|com|org|net|gov|edu)(?:\.vn)?(?:/[^\s<>""'()]*)?)",
+            @"(?:https?://[^\s<>""'()]+|www\.[^\s<>""'()]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![@\w.-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:vn|com|org|net|gov|edu|ai|io)(?:\.vn)?(?:/[^\s<>""'()]*)?|(?<![@\w.-])[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.(?:docx?|xlsx?|pptx?|pdf|rtf|txt|csv|zip|rar|png|jpe?g|gif|svg|xml|json|html?|md)(?![\w-])|(?<![@\w.-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?-i:[a-z]{2,24})(?![\w-])(?:/[^\s<>""'()]*)?)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         // Only spaces and tabs: \s would also delete manual line breaks (\v),
         // page/section breaks (\f) and paragraph marks next to a bracket.

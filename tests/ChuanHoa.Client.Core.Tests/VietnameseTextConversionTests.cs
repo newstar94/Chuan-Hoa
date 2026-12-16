@@ -94,6 +94,16 @@ public sealed class VietnameseTextConversionTests
     }
 
     [Theory]
+    [InlineData("Đính kèm DuToan.xlsx và BienBan.docx.", "Đính kèm DuToan.xlsx và BienBan.docx.")]
+    [InlineData("Gửi Bản_vẽ.DOCX, rồi xem example.ai hoặc example.io.",
+        "Gửi Bản_vẽ.DOCX, rồi xem example.ai hoặc example.io.")]
+    [InlineData("Họp xong.Tiếp tục tại example.tech.", "Họp xong. Tiếp tục tại example.tech.")]
+    public void CleanWhitespaceAndPunctuationPreservesFileNamesAndDomains(string source, string expected)
+    {
+        Assert.Equal(expected, VietnameseTypographyCleaner.CleanWhitespaceAndPunctuation(source));
+    }
+
+    [Theory]
     [InlineData("Kết thúc trang.\f", "Kết thúc trang.\f")]
     [InlineData("\fĐầu trang mới", "\fĐầu trang mới")]
     [InlineData("Dòng một\vDòng  hai\v", "Dòng một\vDòng hai\v")]

@@ -191,6 +191,8 @@ namespace ChuanHoa.Client.Core.Scanning
             var unitColumn = FindUnitColumnParagraphs(paragraphs);
             var documentVocabulary = CollectDocumentUnits(paragraphs, tokens, unitColumn);
             CollectRepeatedForeignTerms(documentVocabulary, tokens, lexicon);
+            var personalDictionaryPhrases = _personalDictionary.GetUserWords()
+                .Where(entry => entry.Any(char.IsWhiteSpace)).ToArray();
             for (var paragraphIndex = 0; paragraphIndex < paragraphs.Length; paragraphIndex++)
             {
                 checkpoint?.Invoke();
@@ -203,7 +205,8 @@ namespace ChuanHoa.Client.Core.Scanning
                 CheckDraftPlaceholders(findings, paragraph, rules);
                 CheckDictionary(findings, paragraph, rules, snapshot.DictionaryScopeId, _personalDictionary);
                 CheckLexicon(findings, paragraph, rules, lexicon, snapshot.DictionaryScopeId, _personalDictionary,
-                    tokens[paragraphIndex], unitColumn.Contains(paragraph.Index), documentVocabulary);
+                    tokens[paragraphIndex], unitColumn.Contains(paragraph.Index), documentVocabulary,
+                    personalDictionaryPhrases);
                 CheckTelex(findings, paragraph, rules);
                 CheckBareShortDates(findings, paragraph, rules, roles);
                 CheckSentenceCapitalization(findings, paragraph, rules, roles);
@@ -1482,12 +1485,13 @@ namespace ChuanHoa.Client.Core.Scanning
             LocalParagraphSnapshot paragraph, LocalRulePack rules,
             VietnameseLexiconSpellChecker lexicon, string documentId,
             PersonalDictionaryManager personalDictionary, IReadOnlyList<VietnameseTokenSpan> tokens,
-            bool inUnitColumn, ISet<string> documentVocabulary)
+            bool inUnitColumn, ISet<string> documentVocabulary,
+            IReadOnlyList<string> personalDictionaryPhrases)
         {
             if (lexicon.Count == 0) return;
             var mapped = NormalizedTextOffsetMap.Create(paragraph.Text);
             var protectedDictionaryPhrases = FindPersonalDictionaryPhraseSpans(
-                mapped, personalDictionary.GetUserWords());
+                mapped, personalDictionaryPhrases);
             var leadingMarker = LeadingListMarkers.Match(paragraph.Text);
             var contentStart = leadingMarker.Success ? leadingMarker.Groups["letter"].Index : -1;
             for (var tokenIndex = 0; tokenIndex < tokens.Count; tokenIndex++)
@@ -1519,7 +1523,7 @@ namespace ChuanHoa.Client.Core.Scanning
             NormalizedTextOffsetMap mapped, IEnumerable<string> entries)
         {
             var spans = new List<Tuple<int, int>>();
-            foreach (var entry in entries.Where(item => item.Any(char.IsWhiteSpace)))
+            foreach (var entry in entries)
             foreach (var occurrence in WholePhraseMatches(mapped, entry))
                 spans.Add(occurrence);
             return spans;

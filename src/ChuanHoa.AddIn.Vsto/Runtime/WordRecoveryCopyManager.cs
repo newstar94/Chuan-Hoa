@@ -53,6 +53,9 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                 SaveThroughWordClone(application, document, path);
             if (!File.Exists(path) || new FileInfo(path).Length == 0)
                 throw new IOException("Word không tạo được bản sao khôi phục.");
+            // File.Copy preserves the source's last-write time. Retention must start
+            // when this recovery copy is made, even for an old source document.
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
             CleanupOwnedBackups(directory);
             return path;
         }

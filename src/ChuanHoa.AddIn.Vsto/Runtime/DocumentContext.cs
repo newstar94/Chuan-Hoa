@@ -79,6 +79,12 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
                 SpellingTextFingerprint.Compute(snapshot), StringComparison.Ordinal);
         }
 
+        public void ClearSpellingCheck()
+        {
+            SpellingCheckedTextFingerprint = null;
+            SpellingCheckedRemainingFindings = 0;
+        }
+
         public bool SnapshotCapturedFromSavedDocument { get; private set; }
 
         public string LastCapabilityReasonCode { get; set; } = "ACTIVE_DOCUMENT_REQUIRED";

@@ -516,8 +516,9 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
         private void OnPersonalDictionaryChanged(object? sender, EventArgs eventArgs)
         {
             // Dictionary changes are raised by the modal dialog on Word's UI thread.
-            // Cached spelling results must never outlive the dictionary that produced them.
-            _contextStore.ClearAllReadAnalysis();
+            // Cached results and the "already checked" marker both belong to the
+            // dictionary version that produced them.
+            _contextStore.InvalidateAllForDictionaryChange();
             InvalidateAll();
         }
 

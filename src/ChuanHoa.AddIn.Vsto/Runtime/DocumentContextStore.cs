@@ -31,10 +31,14 @@ namespace ChuanHoa.AddIn.Vsto.Runtime
             _contexts.Remove(GetComIdentity(document));
         }
 
-        public void ClearAllReadAnalysis()
+        public void InvalidateAllForDictionaryChange()
         {
             ThrowIfDisposed();
-            foreach (var context in _contexts.Values) context.ClearReadAnalysis();
+            foreach (var context in _contexts.Values)
+            {
+                context.ClearReadAnalysis();
+                context.ClearSpellingCheck();
+            }
         }
 
         public void Dispose()
